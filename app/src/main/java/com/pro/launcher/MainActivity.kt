@@ -504,4 +504,238 @@ class MainActivity : AppCompatActivity() {
                     textSize = (labelSizeSp + 4).toFloat()
                     typeface = labelTf
                 }
-                row.ad
+                                row.addView(iv)
+                row.addView(tv)
+                listLayout.addView(row)
+            }
+        }
+
+        if (q.isNotEmpty() && filtered.isEmpty()) {
+            val webBtn = Button(this).apply {
+                text = "Search \"$filter\" on Web"
+                setOnClickListener {
+                    val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(filter)}"))
+                    startActivity(i)
+                }
+            }
+            if (isGridMode) gridLayout.addView(webBtn) else listLayout.addView(webBtn)
+        }
+    }
+
+    private fun renderDock() {
+        dockLayout.removeAllViews()
+        val dockApps = allApps.take(4)
+        val dockIconPx = dpToPx(44)
+        for (app in dockApps) {
+            val iv = ImageView(this).apply {
+                setImageDrawable(applyIconShape(app.icon, dockIconPx))
+                layoutParams = LinearLayout.LayoutParams(0, dockIconPx, 1f)
+                setPadding(dpToPx(8), 0, dpToPx(8), 0)
+                setOnClickListener { launchApp(app.packageName) }
+            }
+            dockLayout.addView(iv)
+        }
+    }
+
+    private fun launchApp(pkg: String) {
+        rootLayout.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+        if (launchIntent != null) startActivity(launchIntent)
+    }
+
+    private fun showAppActionsDialog(app: AppInfo) {
+        rootLayout.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val hiddenSet = getHiddenSet()
+        val isHidden = hiddenSet.contains(app.packageName)
+        val options = arrayOf(
+            "Rename App",
+            if (isHidden) "Unhide App" else "Hide App",
+            "App Info",
+            "Uninstall"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(app.displayLabel)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showRenameDialog(app)
+                    1 -> {
+                        if (isHidden) hiddenSet.remove(app.packageName) else hiddenSet.add(app.packageName)
+                        prefs.edit().putStringSet("hidden_apps", hiddenSet).apply()
+                        renderApps(searchInput.text.toString())
+                    }
+                    2 -> {
+                        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${app.packageName}")
+                        }
+                        startActivity(i)
+                    }
+                    3 -> {
+                        val i = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
+                        startActivity(i)
+                    }
+                }
+            }.show()
+    }
+
+    private fun showRenameDialog(app: AppInfo) {
+        val input = EditText(this).apply { setText(app.displayLabel) }
+        AlertDialog.Builder(this)
+            .setTitle("Rename ${app.originalLabel}")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = input.text.toString().trim().ifEmpty { app.originalLabel }
+                prefs.edit().putString("rename_${app.packageName}", newName).apply()
+                app.displayLabel = newName
+                renderApps(searchInput.text.toString())
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showSettingsDialog() {
+        val scroll = ScrollView(this)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(20), dpToPx(12), dpToPx(20), dpToPx(12))
+        }
+        scroll.addView(layout)
+
+        val themeSwitch = Switch(this).apply {
+            text = "AMOLED Dark Theme"
+            isChecked = isDarkMode
+            setOnCheckedChangeListener { _, checked -> isDarkMode = checked }
+        }
+
+        val labelSwitch = Switch(this).apply {
+            text = "Show App Labels"
+            isChecked = showLabels
+            setOnCheckedChangeListener { _, checked -> showLabels = checked }
+        }
+
+        val hiddenSwitch = Switch(this).apply {
+            text = "Show Hidden Apps"
+            isChecked = showHidden
+            setOnCheckedChangeListener { _, checked -> showHidden = checked }
+        }
+
+        val shapeLabel = TextView(this).apply {
+            text = "Icon Shape"
+            setPadding(0, dpToPx(10), 0, dpToPx(4))
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val shapeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, shapeOptions)
+            setSelection(shapeOptions.indexOf(iconShape).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    iconShape = shapeOptions[pos]
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+
+        val fontLabel = TextView(this).apply {
+            text = "Label Font Style"
+            setPadding(0, dpToPx(10), 0, dpToPx(4))
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val fontSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontOptions)
+            setSelection(fontOptions.indexOf(labelStyle).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    labelStyle = fontOptions[pos]
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+
+        val labelSizeText = TextView(this).apply {
+            text = "Label Text Size: ${labelSizeSp}sp"
+            setPadding(0, dpToPx(10), 0, 0)
+        }
+        val labelSizeSeek = SeekBar(this).apply {
+            max = 8
+            progress = (labelSizeSp - 10).coerceIn(0, 8)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
+                    labelSizeSp = p + 10
+                    labelSizeText.text = "Label Text Size: ${labelSizeSp}sp"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+
+        val colLabel = TextView(this).apply {
+            text = "Grid Columns: $gridColumns"
+            setPadding(0, dpToPx(10), 0, 0)
+        }
+        val colSeek = SeekBar(this).apply {
+            max = 3
+            progress = gridColumns - 3
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
+                    gridColumns = p + 3
+                    colLabel.text = "Grid Columns: $gridColumns"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+
+        val sizeLabel = TextView(this).apply {
+            text = "Icon Size: ${iconSizeDp}dp"
+            setPadding(0, dpToPx(10), 0, 0)
+        }
+        val sizeSeek = SeekBar(this).apply {
+            max = 60
+            progress = iconSizeDp - 36
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
+                    iconSizeDp = p + 36
+                    sizeLabel.text = "Icon Size: ${iconSizeDp}dp"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+
+        layout.addView(themeSwitch)
+        layout.addView(labelSwitch)
+        layout.addView(hiddenSwitch)
+        layout.addView(shapeLabel)
+        layout.addView(shapeSpinner)
+        layout.addView(fontLabel)
+        layout.addView(fontSpinner)
+        layout.addView(labelSizeText)
+        layout.addView(labelSizeSeek)
+        layout.addView(colLabel)
+        layout.addView(colSeek)
+        layout.addView(sizeLabel)
+        layout.addView(sizeSeek)
+
+        AlertDialog.Builder(this)
+            .setTitle("Launcher Settings")
+            .setView(scroll)
+            .setPositiveButton("Apply") { _, _ ->
+                saveSettings()
+                buildUI()
+                renderApps(searchInput.text.toString())
+                renderDock()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun expandNotificationShade() {
+        try {
+            val statusBarService = getSystemService("statusbar")
+            val statusBarManager = Class.forName("android.app.StatusBarManager")
+            val method = statusBarManager.getMethod("expandNotificationsPanel")
+            method.invoke(statusBarService)
+        } catch (_: Exception) {}
+    }
+}
+
